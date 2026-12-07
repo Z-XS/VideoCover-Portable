@@ -1,0 +1,39 @@
+--- a/VideoCover-Portable/main.cpp
++++ b/VideoCover-Portable/main.cpp
+@@ -52,5 +52,6 @@
+ static std::unique_ptr<Bitmap> gBitmap;
+ static bool gFolderMode=false;
++static size_t gFolderVideoCount = 0;
+ static DWORD gLastExitCode=0;
+ static std::wstring gLastOutput;
+ static std::wstring gErrorDetails;
+@@ -694,13 +695,9 @@
+                 if (hasValidCover) {
+-                    // Force Explorer to extract the current VideoCover JPG even
+-                    // when a valid cache already exists; migration used to do
+-                    // this implicitly, while the old scan only refreshed misses.
++                    // Only count and refresh videos that have a valid matching
++                    // VideoCover cache image. Videos without a custom cover are
++                    // included in scanned, but are not counted as refreshed.
+                     NotifyVideoThumbnailChanged(it->path().wstring());
+-                } else {
+-                    // No custom cover exists: force extraction to fall back to
+-                    // the original/native thumbnail provider.
+-                    NotifyVideoThumbnailRemoved(it->path().wstring());
++                    ++result->refreshed;
+                 }
+-                ++result->refreshed;
+                 if ((result->scanned % 25) == 0)
+                     PostMessageW(target, WM_VC_SCAN_PROGRESS, (WPARAM)result->scanned, (LPARAM)result->refreshed);
+@@ -883,5 +879,5 @@
+         SetScanUiLocked(false);
+         if (gPreviewBtn) EnableWindow(gPreviewBtn, (!gFolderMode && !gVideo.empty()) ? TRUE : FALSE);
+         if (gSaveBtn) EnableWindow(gSaveBtn, (gBitmap && gBitmap->GetLastStatus() == Ok) ? TRUE : FALSE);
+-        if (gBatchBtn) EnableWindow(gBatchBtn, gFolderMode ? TRUE : FALSE);
++        if (gBatchBtn) EnableWindow(gBatchBtn, (gFolderMode && gFolderVideoCount > 0) ? TRUE : FALSE);
+         if (gScanButton) EnableWindow(gScanButton, TRUE);
+@@ -992,2 +988,2 @@
+-void ChooseVideo(){ wchar_t f[MAX_PATH]{}; OPENFILENAMEW ofn{sizeof(ofn)}; ofn.hwndOwner=gMain; ofn.lpstrFilter=L"视频文件\0*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.m4v;*.ts;*.m2ts;*.mpeg;*.mpg;*.3gp;*.mts;*.vob;*.ogv;*.asf\0所有文件\0*.*\0"; ofn.lpstrFile=f; ofn.nMaxFile=MAX_PATH; ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST; if(GetOpenFileNameW(&ofn)){ gVideo=f; gFolder.clear(); gFolderMode=false; ClearPreview(); ShowWindow(gBatchBtn,SW_HIDE); ShowWindow(gProgress,SW_HIDE); SetWindowTextW(gPath,gVideo.c_str()); SetWindowTextW(gInfo,VideoInfo(gVideo).c_str()); EnableWindow(gPreviewBtn,TRUE); SetStatus(L"已选择单个视频。设置截取时间后即可生成预览"); } }
+-void ChooseFolder(){ BROWSEINFOW bi{}; bi.hwndOwner=gMain; bi.lpszTitle=L"选择视频文件夹"; LPITEMIDLIST id=SHBrowseForFolderW(&bi); if(!id)return; wchar_t path[MAX_PATH]{}; if(SHGetPathFromIDListW(id,path)){ gFolder=path; gVideo.clear(); gFolderMode=true; ClearPreview(); EnableWindow(gPreviewBtn,FALSE); ShowWindow(gBatchBtn,SW_SHOW); ShowWindow(gProgress,SW_SHOW); SetWindowTextW(gPath,gFolder.c_str()); size_t count=0; long double total=0; std::error_code ec; for(fs::recursive_directory_iterator it(gFolder,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){ if(ec){ec.clear();continue;} if(it->is_regular_file(ec)&&IsVideo(it->path())){++count; total+=it->file_size(ec);ec.clear();} } wchar_t info[512]; swprintf_s(info,L"文件夹：%s\r\n视频文件数量：%zu 个\r\n视频总大小：%.2f GB\r\n\r\n统计范围：包含所有子文件夹\r\n\r\n截取时间：使用左侧时间框，统一应用于所选文件夹及全部子文件夹",gFolder.c_str(),count,(double)(total/1024/1024/1024)); SetWindowTextW(gInfo,info); SetStatus(L"文件夹扫描完成。文件夹模式：可批量生成封面，子文件夹可通过重新选择该文件夹单独处理"); } CoTaskMemFree(id); }
++void ChooseVideo(){ wchar_t f[MAX_PATH]{}; OPENFILENAMEW ofn{sizeof(ofn)}; ofn.hwndOwner=gMain; ofn.lpstrFilter=L"视频文件\0*.mp4;*.mkv;*.avi;*.mov;*.wmv;*.flv;*.webm;*.m4v;*.ts;*.m2ts;*.mpeg;*.mpg;*.3gp;*.mts;*.vob;*.ogv;*.asf\0所有文件\0*.*\0"; ofn.lpstrFile=f; ofn.nMaxFile=MAX_PATH; ofn.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST; if(GetOpenFileNameW(&ofn)){ gVideo=f; gFolder.clear(); gFolderMode=false; gFolderVideoCount=0; ClearPreview(); ShowWindow(gBatchBtn,SW_HIDE); EnableWindow(gBatchBtn,FALSE); ShowWindow(gProgress,SW_HIDE); SetWindowTextW(gPath,gVideo.c_str()); SetWindowTextW(gInfo,VideoInfo(gVideo).c_str()); EnableWindow(gPreviewBtn,TRUE); SetStatus(L"已选择单个视频。设置截取时间后即可生成预览"); } }
++void ChooseFolder(){ BROWSEINFOW bi{}; bi.hwndOwner=gMain; bi.lpszTitle=L"选择视频文件夹"; LPITEMIDLIST id=SHBrowseForFolderW(&bi); if(!id)return; wchar_t path[MAX_PATH]{}; if(SHGetPathFromIDListW(id,path)){ gFolder=path; gVideo.clear(); gFolderMode=true; ClearPreview(); EnableWindow(gPreviewBtn,FALSE); ShowWindow(gBatchBtn,SW_SHOW); ShowWindow(gProgress,SW_SHOW); SetWindowTextW(gPath,gFolder.c_str()); size_t count=0; long double total=0; std::error_code ec; for(fs::recursive_directory_iterator it(gFolder,fs::directory_options::skip_permission_denied,ec),end;it!=end;it.increment(ec)){ if(ec){ec.clear();continue;} if(it->is_regular_file(ec)&&IsVideo(it->path())){++count; total+=it->file_size(ec);ec.clear();} } gFolderVideoCount=count; EnableWindow(gBatchBtn,count>0?TRUE:FALSE); wchar_t info[512]; swprintf_s(info,L"文件夹：%s\r\n视频文件数量：%zu 个\r\n视频总大小：%.2f GB\r\n\r\n统计范围：包含所有子文件夹\r\n\r\n截取时间：使用左侧时间框，统一应用于所选文件夹及全部子文件夹",gFolder.c_str(),count,(double)(total/1024/1024/1024)); SetWindowTextW(gInfo,info); SetStatus(count>0?L"文件夹扫描完成。已找到视频，可以批量生成封面。":L"文件夹中没有找到支持的视频文件，批量生成不可用。"); } CoTaskMemFree(id); }
