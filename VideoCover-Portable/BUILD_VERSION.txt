@@ -1,0 +1,2 @@
+VideoCover Portable
+Build revision: 2026-12-07-first-run-marker-and-full-scan-fix3

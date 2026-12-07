@@ -1,0 +1,85 @@
+2026-12-07 更新：首次启动选择缓存目录
+
+1. 首次启动直接打开文件夹选择窗口，并预选此前使用的缓存目录（首次使用时预选默认目录）。
+2. 选择原目录时继续读取其中仍存在的 JPG 封面；选择新目录时不复制、不应用旧目录封面，旧目录缓存保留。
+3. 缓存路径选择后自动保存，后续启动不再询问。
+4. 设置窗口不再提供单独的缓存位置选择/保存按钮，只显示当前路径；保留清理缓存、扫描刷新和卸载功能。
+5. 磁盘扫描期间，主界面和设置窗口的操作按钮保持灰显不可点击，扫描完成后恢复。
+
+VideoCover Portable - 2026-12-07 source update
+
+1. Original-thumbnail fallback
+- Replaced the old machine-specific hard-coded original handler CLSIDs with per-extension registry capture at registration time.
+- The fallback creates the captured original IThumbnailProvider and tries IInitializeWithFile, IInitializeWithItem, and IInitializeWithStream.
+- If the custom cover is missing, invalid, cannot be resized, or cannot be converted to an HBITMAP, the provider delegates to the original handler.
+- If no usable original handler can be found, VideoCover leaves that extension's existing registration untouched.
+- Per-user mappings are backed up and restored. A changed mapping belonging to another app/user is not overwritten during uninstall.
+
+2. Registration safety
+- Startup validates all supported extension mappings, including intentionally skipped extensions.
+- Registration refuses to take over an extension unless its original handler can be recorded.
+- DLL unregistration reports failure rather than deleting its CLSID when a previous user mapping cannot be restored.
+
+3. Uninstaller
+- If the DLL is missing or regsvr32 unregistration fails, the uninstaller runs a targeted fallback that removes only VideoCover's own CLSID mappings and restores any recorded per-user mapping.
+- Normal uninstall keeps the cache. Complete uninstall removes only VideoCover-managed cache files.
+
+4. Build helper
+- build_portable.bat now tries to locate the user's WinGet Gyan.FFmpeg installation before prompting for an FFmpeg bin directory.
+
+Validation status
+- Source-level review and packaging checks completed in this environment.
+- This environment cannot compile or run the Windows COM shell extension. Build and test on Windows 11 x64 before registering it. First test with a small set of videos, including files with and without custom covers, and confirm that original thumbnails still display when no custom cover exists.
+
+
+Revision: cache safety and handler restoration
+- Fixed the PreviousValue named registry-value read/write mismatch.
+- Added original CLSID validation and safer rollback/unregister behavior.
+- Replaced filename-pattern-only cache ownership checks with JPEG/.vcp pair and source-path fingerprint validation.
+- Cache migration now verifies copied pairs and avoids overwriting unrelated same-name files.
+- Single and batch saves now require a successful source metadata write before replacing the previous cover.
+- Complete uninstall uses clear_cache.ps1 and retains settings if cache cleanup fails.
+
+
+2026-12-07 single-file cache revision:
+- Removed the .vcp sidecar design; source path is embedded in private JPEG APP15 segments.
+- One video now maps to one JPG cache file. The cache JPG is marked Hidden in Windows.
+- JPEG quality reduced from 75 to 60; maximum longest edge remains 320 px.
+- Cache migration, cleanup, and uninstall validate embedded source metadata and only copy/delete the corresponding JPG.
+- No backward compatibility or migration is provided for the experimental JPG + VCP cache format.
+
+2026-12-07 - Refresh after external cache deletion
+- Added a Settings action to scan a user-selected folder and its subfolders for supported video files without a valid VideoCover JPEG.
+- For each video without a valid custom cover, the app forces a targeted thumbnail extraction and sends an item update notification so the original thumbnail handler can supply the native thumbnail.
+- The scan does not delete or modify any cache files and does not clear the global Windows thumbnail database.
+- This is intended for cases where a user manually deleted a hidden cache JPG but Explorer continues displaying its previously cached custom cover.
+
+
+- 设置中的磁盘扫描改为后台执行，增加滚动忙碌进度条和实时计数，避免大目录扫描时界面看似卡死。
+- 将卸载入口加入设置窗口，支持正常卸载保留缓存、完全卸载清理已验证缓存。
+
+
+2026-12-07 - Scan interaction lock and uninstall behavior
+- While folder scanning runs, all main-window and settings actions are disabled; the marquee progress and status remain visible. Close actions and command messages are blocked until scanning finishes.
+- Before uninstall, managed JPGs are temporarily moved out of the shell provider lookup path and each corresponding video is force-refreshed, allowing the original thumbnail handler to repopulate Explorer's item cache.
+- Normal uninstall restores the JPG cache files after unregistering the provider; complete uninstall deletes the temporary managed JPG files and settings. Both modes preserve source videos and unrelated images.
+- Successful uninstall schedules deletion of the entire portable application directory after the running app exits.
+
+2026-12-07 - First-run cache folder picker refinement
+- Replaced the Yes/No confirmation prompt with a folder picker that starts at the previously saved cache directory (or the default directory on first use).
+- Choosing the same folder preserves existing custom covers; choosing a different folder changes the active lookup path without copying or applying the old JPEG images. Existing Explorer entries are individually refreshed using only embedded source-path metadata.
+- Removed the separate cache-location save controls from Settings. The chosen location is stored automatically; cache cleanup, missing-cover scan, and uninstall controls remain.
+- Kept the existing scan interaction lock: main-window and Settings actions remain disabled while the background scan runs.
+
+
+本次补充：恢复设置窗口中的“迁移并保存缓存”入口。用户可选择新的缓存目录；程序先复制并校验旧目录中的 VideoCover JPG，成功后保存新路径并切换，原缓存不删除。目标目录存在同名但内容不同的文件时会中止，不覆盖目标文件，也不切换当前缓存位置。迁移成功后对原视频执行定向缩略图刷新。首次启动选目录、扫描时按钮禁用状态及其他设置功能保持不变。
+
+2026-12-07 - Migration cleanup and one-time first-run picker reset
+- After every managed JPG has been copied and validated and the new cache directory has been saved, delete only old JPG files whose embedded VideoCover metadata validates. Unrelated files and the old directory itself are preserved; failures are reported.
+- Added a versioned first-run folder-picker marker. Existing installations carrying the legacy confirmation flag will see the folder picker once after upgrading this build; the selected directory is then remembered.
+
+
+2026-12-07 - FIX3: first-run detection and full thumbnail refresh
+- First-run confirmation now requires both the per-user registry setting and a hidden marker beside the portable EXE. Rebuilding/re-extracting the portable application folder removes that marker, so the folder picker appears again while the previously selected cache path remains preselected.
+- The Settings folder scan now forces a refresh for every supported video: valid managed JPGs are re-extracted through VideoCover, and videos without a valid custom cover fall back to the original thumbnail handler.
+- The scan no longer changes the enabled/disabled state of controls in the underlying main window; only Settings actions are locked during the scan. The main window remains modal/blocked until Settings closes.
